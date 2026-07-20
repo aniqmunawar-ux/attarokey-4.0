@@ -61,7 +61,7 @@ export default function Header({ activeModule, activeSubTab, onOpenDrawer }: Hea
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-slate-50/80 backdrop-blur-md">
+    <header className="sticky top-0 z-50 w-full bg-slate-50/80 backdrop-blur-md">
       <div className="mx-auto max-w-7xl">
         
         {/* Mobile Header Layout */}

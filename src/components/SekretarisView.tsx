@@ -1278,7 +1278,7 @@ export default function SekretarisView({
 
         {/* Main Controls Card (Search, View Toggle, Filter Button) */}
         {subTab !== 'cetak' && subTab !== 'overview' && (
-          <div className="sticky top-16 z-[45] bg-white/95 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 shadow-md sm:p-5">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-md sm:p-5">
           <div className="flex flex-col gap-3 md:flex-row md:items-center">
           
           {/* Real-time Search Box with Filter & Sort inline on mobile */}

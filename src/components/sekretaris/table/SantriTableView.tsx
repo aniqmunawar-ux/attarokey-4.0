@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   ArrowUp, 
@@ -112,6 +113,13 @@ export default function SantriTableView({
 
   const [canScrollLeft, setCanScrollLeft] = React.useState(false);
   const [canScrollRight, setCanScrollRight] = React.useState(false);
+  const [isScrolled, setIsScrolled] = React.useState(false);
+  const [stickyTop, setStickyTop] = React.useState(148);
+  const [floatingHeaderStyle, setFloatingHeaderStyle] = React.useState({ left: 0, width: 0 });
+
+  const floatingHeaderRef = React.useRef<HTMLDivElement>(null);
+  const floatingHeaderOuterRef = React.useRef<HTMLDivElement>(null);
+  const isSyncingScroll = React.useRef(false);
 
   const updateScrollButtons = () => {
     const container = containerRef.current;
@@ -141,20 +149,63 @@ export default function SantriTableView({
 
   const handleTableScroll = () => {
     updateScrollButtons();
+    const container = containerRef.current;
+    if (!container) return;
+
+    // Sync scroll to floating header
+    if (isSyncingScroll.current) {
+      isSyncingScroll.current = false;
+    } else {
+      if (floatingHeaderRef.current) {
+        isSyncingScroll.current = true;
+        floatingHeaderRef.current.scrollLeft = container.scrollLeft;
+      }
+    }
+
+    // Calculate sticky threshold below the main header
+    const mainHeader = document.querySelector('header');
+    const mainHeaderHeight = mainHeader ? (mainHeader as HTMLElement).offsetHeight : 64;
+    const computedStickyTop = mainHeaderHeight;
+
+    setStickyTop(computedStickyTop);
+
+    const containerRect = container.getBoundingClientRect();
+    // Header floats when the container's top has reached the stickyTop threshold and remains inside the table bounds
+    const isHeaderFloating = 
+      containerRect.top <= computedStickyTop && 
+      containerRect.bottom > (computedStickyTop + 48);
+    setIsScrolled(isHeaderFloating);
+
+    setFloatingHeaderStyle({
+      left: containerRect.left,
+      width: containerRect.width,
+    });
   };
 
-  // Recalculate horizontal scroll buttons on layout changes
+  // Recalculate horizontal scroll buttons and scroll stickiness on layout changes
   React.useEffect(() => {
     updateScrollButtons();
     const timer = setTimeout(() => {
       updateScrollButtons();
+      handleTableScroll();
     }, 100);
 
-    const handleResize = () => updateScrollButtons();
-    window.addEventListener('resize', handleResize);
+    const handleResize = () => {
+      updateScrollButtons();
+      handleTableScroll();
+    };
+
+    const handleGlobalScroll = () => {
+      handleTableScroll();
+    };
+
+    window.addEventListener('resize', handleResize, { passive: true });
+    document.addEventListener('scroll', handleGlobalScroll, { capture: true, passive: true });
+    
     return () => {
       clearTimeout(timer);
       window.removeEventListener('resize', handleResize);
+      document.removeEventListener('scroll', handleGlobalScroll, { capture: true });
     };
   }, [paginatedSantri, visibleColumns, isSelectionMode]);
 
@@ -396,6 +447,8 @@ export default function SantriTableView({
     }
   };
 
+  const scrolledHeaderClass = 'bg-slate-50 text-slate-400 border-b border-slate-100';
+
   const renderSortHeader = (key: string, label: string, isSticky: boolean = false, widthClass: string = '') => {
     const isSorted = sortKey === key;
     const stickyLeftClass = key === 'nama'
@@ -411,11 +464,11 @@ export default function SantriTableView({
             setSortDirection('asc');
           }
         }}
-        className={`px-4 py-4 cursor-pointer transition-all select-none font-display text-xs font-bold uppercase tracking-wider sticky top-0 ${
+        className={`px-4 py-4 cursor-pointer transition-all select-none font-display text-xs font-bold uppercase tracking-wider sticky top-0 ${scrolledHeaderClass} ${
           isSticky 
-            ? `${stickyLeftClass} bg-slate-50 hover:bg-slate-100 z-30 sm:shadow-[2px_0_5px_rgba(0,0,0,0.05)] md:w-[272px] w-[200px] md:min-w-[272px] min-w-[200px] md:max-w-[272px] max-w-[200px] border-r border-slate-100` 
-            : `bg-slate-50 hover:bg-slate-100/80 text-slate-400 z-20 ${widthClass || 'w-44 min-w-[176px]'}`
-        }`}
+            ? `${stickyLeftClass} z-30 sm:shadow-[2px_0_5px_rgba(0,0,0,0.05)] md:w-[272px] w-[200px] md:min-w-[272px] min-w-[200px] md:max-w-[272px] max-w-[200px] border-r` 
+            : `hover:bg-slate-100/80 z-20 ${widthClass || 'w-44 min-w-[176px]'}`
+          }`}
       >
         <div className="flex items-center gap-1.5 justify-start">
           <span className="text-slate-400">{label}</span>
@@ -433,39 +486,130 @@ export default function SantriTableView({
     );
   };
 
+  const renderTableHeadContents = (headerClass: string) => (
+    <tr>
+      {isSelectionMode && (
+        <th className={`px-3 py-4 text-center sticky top-0 left-0 z-35 border-r border-slate-100 w-12 min-w-[48px] transition-all duration-300 ${headerClass}`}>
+          <div className="flex items-center justify-center">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+              checked={paginatedSantri.length > 0 && paginatedSantri.every(s => selectedSantriIds.includes(s.id))}
+              onChange={(e) => {
+                if (e.target.checked) {
+                  const newIds = [...selectedSantriIds];
+                  paginatedSantri.forEach(s => {
+                     if (!newIds.includes(s.id)) {
+                       newIds.push(s.id);
+                     }
+                  });
+                  setSelectedSantriIds(newIds);
+                } else {
+                  const paginatedIds = paginatedSantri.map(s => s.id);
+                  setSelectedSantriIds(selectedSantriIds.filter(id => !paginatedIds.includes(id)));
+                }
+              }}
+            />
+          </div>
+        </th>
+      )}
+      {/* Nomor Column (Sticky Left) */}
+      <th className={`px-2 py-4 sticky top-0 ${isSelectionMode ? 'sm:left-[48px] left-[48px]' : 'sm:left-0 left-0'} z-35 w-16 min-w-[64px] font-display text-xs font-bold uppercase tracking-wider border-r border-slate-100 text-center transition-all duration-300 ${headerClass}`}>
+        No.
+      </th>
+      {/* Selalu Terlihat: Nama (berisi foto juga), NIS, NISN, NIK */}
+      {renderSortHeader('nama', 'Nama Lengkap', true)}
+      {renderSortHeader('nis', 'NIS', false, 'w-[95px] min-w-[95px]')}
+      {renderSortHeader('nisn', 'NISN', false, 'w-[110px] min-w-[110px]')}
+      {renderSortHeader('nik', 'NIK', false, 'w-[155px] min-w-[155px]')}
+      
+      {/* Toggable */}
+      {visibleColumns.nism && renderSortHeader('nism', 'NISM', false, 'w-[110px] min-w-[110px]')}
+      {visibleColumns.noKk && renderSortHeader('noKk', 'No. KK', false, 'w-[155px] min-w-[155px]')}
+      {visibleColumns.tempatLahir && renderSortHeader('tempatLahir', 'Tempat Lahir', false, 'w-[125px] min-w-[125px]')}
+      {visibleColumns.tanggalLahir && renderSortHeader('tanggalLahir', 'Tanggal Lahir', false, 'w-[115px] min-w-[115px]')}
+      {visibleColumns.gender && renderSortHeader('gender', 'Gender', false, 'w-[90px] min-w-[90px]')}
+      {visibleColumns.pendidikanTerakhir && renderSortHeader('pendidikanTerakhir', 'Pendidikan Terakhir', false, 'w-[160px] min-w-[160px]')}
+      {visibleColumns.anakKe && renderSortHeader('anakKe', 'Anak Ke', false, 'w-[85px] min-w-[85px]')}
+      {visibleColumns.dariBersaudara && renderSortHeader('dariBersaudara', 'Jumlah Saudara', false, 'w-[120px] min-w-[120px]')}
+      {visibleColumns.namaAyah && renderSortHeader('namaAyah', 'Nama Ayah', false, 'w-[150px] min-w-[150px]')}
+      {visibleColumns.nikAyah && renderSortHeader('nikAyah', 'NIK Ayah', false, 'w-[155px] min-w-[155px]')}
+      {visibleColumns.pekerjaanAyah && renderSortHeader('pekerjaanAyah', 'Pekerjaan Ayah', false, 'w-[140px] min-w-[140px]')}
+      {visibleColumns.pendidikanAyah && renderSortHeader('pendidikanAyah', 'Pendidikan Ayah', false, 'w-[130px] min-w-[130px]')}
+      {visibleColumns.namaIbu && renderSortHeader('namaIbu', 'Nama Ibu', false, 'w-[150px] min-w-[150px]')}
+      {visibleColumns.nikIbu && renderSortHeader('nikIbu', 'NIK Ibu', false, 'w-[155px] min-w-[155px]')}
+      {visibleColumns.pekerjaanIbu && renderSortHeader('pekerjaanIbu', 'Pekerjaan Ibu', false, 'w-[140px] min-w-[140px]')}
+      {visibleColumns.pendidikanIbu && renderSortHeader('pendidikanIbu', 'Pendidikan Ibu', false, 'w-[130px] min-w-[130px]')}
+      {visibleColumns.alamat && renderSortHeader('alamat', 'Alamat', false, 'w-[180px] min-w-[180px]')}
+      {visibleColumns.rt && renderSortHeader('rt', 'RT', false, 'w-[65px] min-w-[65px]')}
+      {visibleColumns.rw && renderSortHeader('rw', 'RW', false, 'w-[65px] min-w-[65px]')}
+      {visibleColumns.desa && renderSortHeader('desa', 'Desa / Kelurahan', false, 'w-[140px] min-w-[140px]')}
+      {visibleColumns.kecamatan && renderSortHeader('kecamatan', 'Kecamatan', false, 'w-[140px] min-w-[140px]')}
+      {visibleColumns.kabupaten && renderSortHeader('kabupaten', 'Kabupaten / Kota', false, 'w-[150px] min-w-[150px]')}
+      {visibleColumns.provinsi && renderSortHeader('provinsi', 'Provinsi', false, 'w-[150px] min-w-[150px]')}
+      {visibleColumns.jarakRumah && renderSortHeader('jarakRumah', 'Jarak (km)', false, 'w-[100px] min-w-[100px]')}
+      {visibleColumns.noHp && renderSortHeader('noHp', 'No. HP Wali', false, 'w-[130px] min-w-[130px]')}
+      {visibleColumns.statusDomisili && renderSortHeader('statusDomisili', 'Status Domisili', false, 'w-[130px] min-w-[130px]')}
+      {visibleColumns.tanggalMasuk && renderSortHeader('tanggalMasuk', 'Tgl Masuk', false, 'w-[105px] min-w-[105px]')}
+      {visibleColumns.tanggalKeluar && renderSortHeader('tanggalKeluar', 'Tgl Keluar', false, 'w-[105px] min-w-[105px]')}
+      {visibleColumns.catatan && renderSortHeader('catatan', 'Catatan', false, 'w-[180px] min-w-[180px]')}
+      
+      {/* Selalu Terlihat: Status & Emis */}
+      {renderSortHeader('statusKeanggotaan', 'Status', false, 'w-[105px] min-w-[105px]')}
+      {renderSortHeader('statusEmis', 'Emis', false, 'w-[95px] min-w-[95px]')}
+      
+      <th className={`px-2 py-4 text-center font-display text-xs font-bold uppercase tracking-wider sticky top-0 right-0 z-35 shadow-[-2px_0_5px_rgba(0,0,0,0.05)] border-l w-[96px] min-w-[96px] transition-all duration-300 ${isSelectionMode ? 'hidden md:table-cell' : 'table-cell'} ${headerClass}`}>Aksi</th>
+    </tr>
+  );
+
+  const renderScrollButtons = (isFloating: boolean) => {
+    return (
+      <>
+        {/* Scroll Left Button */}
+        {canScrollLeft && (
+          <button
+            id={isFloating ? "table-scroll-left-btn-floating" : "table-scroll-left-btn"}
+            type="button"
+            onClick={() => scrollTable('left')}
+            className={`absolute ${
+              isSelectionMode 
+                ? 'left-[328px] md:left-[400px]' 
+                : 'left-[280px] md:left-[352px]'
+            } ${isFloating ? 'top-1/2 -translate-y-1/2' : 'top-[26px] -translate-y-1/2'} ${isFloating ? 'z-[48]' : 'z-[33]'} flex h-8 w-8 items-center justify-center rounded-full border bg-white shadow-md transition-all duration-200 border-slate-200 text-slate-600 hover:bg-slate-50 hover:scale-105 active:scale-95 cursor-pointer`}
+            title="Gulir Kiri"
+          >
+            <ChevronLeft className="h-4 w-4 stroke-[2.5]" />
+          </button>
+        )}
+
+        {/* Scroll Right Button */}
+        {canScrollRight && (
+          <button
+            id={isFloating ? "table-scroll-right-btn-floating" : "table-scroll-right-btn"}
+            type="button"
+            onClick={() => scrollTable('right')}
+            className={`absolute ${
+              isSelectionMode ? 'right-3 md:right-[108px]' : 'right-[108px]'
+            } ${isFloating ? 'top-1/2 -translate-y-1/2' : 'top-[26px] -translate-y-1/2'} ${isFloating ? 'z-[48]' : 'z-[33]'} flex h-8 w-8 items-center justify-center rounded-full border bg-white shadow-md transition-all duration-200 border-slate-200 text-slate-600 hover:bg-slate-50 hover:scale-105 active:scale-95 cursor-pointer`}
+            title="Gulir Kanan"
+          >
+            <ChevronRight className="h-4 w-4 stroke-[2.5]" />
+          </button>
+        )}
+      </>
+    );
+  };
+
   return (
     <div className="relative group/table">
-      {/* Scroll Left Button */}
-      {canScrollLeft && (
-        <button
-          id="table-scroll-left-btn"
-          type="button"
-          onClick={() => scrollTable('left')}
-          className={`absolute ${isSelectionMode ? 'left-[328px] md:left-[400px]' : 'left-[280px] md:left-[352px]'} top-[12px] z-25 flex h-8 w-8 items-center justify-center rounded-full border bg-white shadow-md transition-all duration-200 border-slate-200 text-slate-600 hover:bg-slate-50 hover:scale-105 active:scale-95 cursor-pointer`}
-          title="Gulir Kiri"
-        >
-          <ChevronLeft className="h-4 w-4 stroke-[2.5]" />
-        </button>
-      )}
-
-      {/* Scroll Right Button */}
-      {canScrollRight && (
-        <button
-          id="table-scroll-right-btn"
-          type="button"
-          onClick={() => scrollTable('right')}
-          className="absolute right-3 top-[12px] z-25 flex h-8 w-8 items-center justify-center rounded-full border bg-white shadow-md transition-all duration-200 border-slate-200 text-slate-600 hover:bg-slate-50 hover:scale-105 active:scale-95 cursor-pointer"
-          title="Gulir Kanan"
-        >
-          <ChevronRight className="h-4 w-4 stroke-[2.5]" />
-        </button>
-      )}
+      {/* Scroll Navigation Buttons for Main Table Header */}
+      {renderScrollButtons(false)}
 
       <div 
         ref={containerRef}
         onMouseDown={handleMouseDown}
         onScroll={handleTableScroll}
-        className="relative overflow-auto max-h-[calc(100vh-320px)] md:max-h-[calc(100vh-280px)] rounded-2xl border border-slate-100 bg-white shadow-sm scrollbar-thin select-none min-h-[320px]"
+        className="relative overflow-x-auto overflow-y-visible rounded-2xl border border-slate-100 bg-white shadow-sm scrollbar-thin select-none"
       >
       {dragBox && (
         <div
@@ -479,80 +623,8 @@ export default function SantriTableView({
         />
       )}
       <table className="w-max min-w-full border-separate border-spacing-0 text-left text-sm text-slate-600 table-sticky-leakproof">
-        <thead className="bg-slate-50 text-xs font-semibold text-slate-400 uppercase tracking-wider sticky top-0 z-35">
-          <tr>
-            {isSelectionMode && (
-              <th className="px-3 py-4 text-center sticky top-0 left-0 bg-slate-50 z-35 border-r border-slate-100 w-12 min-w-[48px]">
-                <div className="flex items-center justify-center">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                    checked={paginatedSantri.length > 0 && paginatedSantri.every(s => selectedSantriIds.includes(s.id))}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        const newIds = [...selectedSantriIds];
-                        paginatedSantri.forEach(s => {
-                           if (!newIds.includes(s.id)) {
-                            newIds.push(s.id);
-                          }
-                        });
-                        setSelectedSantriIds(newIds);
-                      } else {
-                        const paginatedIds = paginatedSantri.map(s => s.id);
-                        setSelectedSantriIds(selectedSantriIds.filter(id => !paginatedIds.includes(id)));
-                      }
-                    }}
-                  />
-                </div>
-              </th>
-            )}
-            {/* Nomor Column (Sticky Left) */}
-            <th className={`px-2 py-4 sticky top-0 ${isSelectionMode ? 'sm:left-[48px] left-[48px]' : 'sm:left-0 left-0'} bg-slate-50 z-35 w-16 min-w-[64px] font-display text-xs font-bold uppercase tracking-wider text-slate-400 border-r border-slate-100 text-center`}>
-              No.
-            </th>
-            {/* Selalu Terlihat: Nama (berisi foto juga), NIS, NISN, NIK */}
-            {renderSortHeader('nama', 'Nama Lengkap', true)}
-            {renderSortHeader('nis', 'NIS', false, 'w-[95px] min-w-[95px]')}
-            {renderSortHeader('nisn', 'NISN', false, 'w-[110px] min-w-[110px]')}
-            {renderSortHeader('nik', 'NIK', false, 'w-[155px] min-w-[155px]')}
-            
-            {/* Toggable */}
-            {visibleColumns.nism && renderSortHeader('nism', 'NISM', false, 'w-[110px] min-w-[110px]')}
-            {visibleColumns.noKk && renderSortHeader('noKk', 'No. KK', false, 'w-[155px] min-w-[155px]')}
-            {visibleColumns.tempatLahir && renderSortHeader('tempatLahir', 'Tempat Lahir', false, 'w-[125px] min-w-[125px]')}
-            {visibleColumns.tanggalLahir && renderSortHeader('tanggalLahir', 'Tanggal Lahir', false, 'w-[115px] min-w-[115px]')}
-            {visibleColumns.gender && renderSortHeader('gender', 'Gender', false, 'w-[90px] min-w-[90px]')}
-            {visibleColumns.pendidikanTerakhir && renderSortHeader('pendidikanTerakhir', 'Pendidikan Terakhir', false, 'w-[160px] min-w-[160px]')}
-            {visibleColumns.anakKe && renderSortHeader('anakKe', 'Anak Ke', false, 'w-[85px] min-w-[85px]')}
-            {visibleColumns.dariBersaudara && renderSortHeader('dariBersaudara', 'Jumlah Saudara', false, 'w-[120px] min-w-[120px]')}
-            {visibleColumns.namaAyah && renderSortHeader('namaAyah', 'Nama Ayah', false, 'w-[150px] min-w-[150px]')}
-            {visibleColumns.nikAyah && renderSortHeader('nikAyah', 'NIK Ayah', false, 'w-[155px] min-w-[155px]')}
-            {visibleColumns.pekerjaanAyah && renderSortHeader('pekerjaanAyah', 'Pekerjaan Ayah', false, 'w-[140px] min-w-[140px]')}
-            {visibleColumns.pendidikanAyah && renderSortHeader('pendidikanAyah', 'Pendidikan Ayah', false, 'w-[130px] min-w-[130px]')}
-            {visibleColumns.namaIbu && renderSortHeader('namaIbu', 'Nama Ibu', false, 'w-[150px] min-w-[150px]')}
-            {visibleColumns.nikIbu && renderSortHeader('nikIbu', 'NIK Ibu', false, 'w-[155px] min-w-[155px]')}
-            {visibleColumns.pekerjaanIbu && renderSortHeader('pekerjaanIbu', 'Pekerjaan Ibu', false, 'w-[140px] min-w-[140px]')}
-            {visibleColumns.pendidikanIbu && renderSortHeader('pendidikanIbu', 'Pendidikan Ibu', false, 'w-[130px] min-w-[130px]')}
-            {visibleColumns.alamat && renderSortHeader('alamat', 'Alamat', false, 'w-[180px] min-w-[180px]')}
-            {visibleColumns.rt && renderSortHeader('rt', 'RT', false, 'w-[65px] min-w-[65px]')}
-            {visibleColumns.rw && renderSortHeader('rw', 'RW', false, 'w-[65px] min-w-[65px]')}
-            {visibleColumns.desa && renderSortHeader('desa', 'Desa / Kelurahan', false, 'w-[140px] min-w-[140px]')}
-            {visibleColumns.kecamatan && renderSortHeader('kecamatan', 'Kecamatan', false, 'w-[140px] min-w-[140px]')}
-            {visibleColumns.kabupaten && renderSortHeader('kabupaten', 'Kabupaten / Kota', false, 'w-[150px] min-w-[150px]')}
-            {visibleColumns.provinsi && renderSortHeader('provinsi', 'Provinsi', false, 'w-[150px] min-w-[150px]')}
-            {visibleColumns.jarakRumah && renderSortHeader('jarakRumah', 'Jarak (km)', false, 'w-[100px] min-w-[100px]')}
-            {visibleColumns.noHp && renderSortHeader('noHp', 'No. HP Wali', false, 'w-[130px] min-w-[130px]')}
-            {visibleColumns.statusDomisili && renderSortHeader('statusDomisili', 'Status Domisili', false, 'w-[130px] min-w-[130px]')}
-            {visibleColumns.tanggalMasuk && renderSortHeader('tanggalMasuk', 'Tgl Masuk', false, 'w-[105px] min-w-[105px]')}
-            {visibleColumns.tanggalKeluar && renderSortHeader('tanggalKeluar', 'Tgl Keluar', false, 'w-[105px] min-w-[105px]')}
-            {visibleColumns.catatan && renderSortHeader('catatan', 'Catatan', false, 'w-[180px] min-w-[180px]')}
-            
-            {/* Selalu Terlihat: Status & Emis */}
-            {renderSortHeader('statusKeanggotaan', 'Status', false, 'w-[105px] min-w-[105px]')}
-            {renderSortHeader('statusEmis', 'Emis', false, 'w-[95px] min-w-[95px]')}
-            
-            <th className={`px-2 py-4 text-center bg-slate-50 text-slate-400 font-display text-xs font-bold uppercase tracking-wider sticky top-0 right-0 z-35 shadow-[-2px_0_5px_rgba(0,0,0,0.05)] border-l border-slate-100 w-[96px] min-w-[96px] ${isSelectionMode ? 'hidden md:table-cell' : 'table-cell'}`}>Aksi</th>
-          </tr>
+        <thead className="text-xs font-semibold uppercase tracking-wider sticky top-0 z-35">
+          {renderTableHeadContents(scrolledHeaderClass)}
         </thead>
         <tbody className="divide-y divide-slate-100">
           {paginatedSantri.map((s, idx) => {
@@ -967,6 +1039,44 @@ export default function SantriTableView({
         </tbody>
       </table>
     </div>
+
+      {/* Viewport-sticky floating header (rendered via Portal to avoid being trapped by parent transform layout) */}
+      {typeof document !== 'undefined' && createPortal(
+        <div
+          ref={floatingHeaderOuterRef}
+          className="fixed z-[45] bg-slate-50 border border-slate-100 shadow-md rounded-t-2xl overflow-hidden"
+          style={{
+            top: `${stickyTop}px`,
+            left: `${floatingHeaderStyle.left}px`,
+            width: `${floatingHeaderStyle.width}px`,
+            display: isScrolled ? 'block' : 'none',
+          }}
+        >
+          <div
+            ref={floatingHeaderRef}
+            onScroll={(e) => {
+              if (isSyncingScroll.current) {
+                isSyncingScroll.current = false;
+                return;
+              }
+              if (containerRef.current) {
+                isSyncingScroll.current = true;
+                containerRef.current.scrollLeft = e.currentTarget.scrollLeft;
+              }
+            }}
+            className="overflow-x-auto [&::-webkit-scrollbar]:hidden"
+          >
+            <table className="w-max min-w-full border-separate border-spacing-0 text-left text-sm text-slate-600">
+              <thead className="text-xs font-semibold uppercase tracking-wider text-slate-400 bg-slate-50">
+                {renderTableHeadContents('bg-slate-50 text-slate-400 border-b border-slate-100')}
+              </thead>
+            </table>
+          </div>
+          {/* Scroll Navigation Buttons inside Floating Header */}
+          {renderScrollButtons(true)}
+        </div>,
+        document.body
+      )}
     </div>
   );
 }
