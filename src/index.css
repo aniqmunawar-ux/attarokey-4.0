@@ -185,3 +185,12 @@ input::-webkit-credentials-auto-fill-button {
   display: none !important;
   pointer-events: none;
 }
+
+/* Custom styling for leakage-free sticky tables using border-separate */
+.table-sticky-leakproof td {
+  border-bottom: 1px solid #f1f5f9; /* matches slate-100 */
+}
+.table-sticky-leakproof th {
+  border-bottom: 2px solid #e2e8f0; /* matches slate-200 */
+}
+

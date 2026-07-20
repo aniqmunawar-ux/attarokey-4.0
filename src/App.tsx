@@ -122,12 +122,22 @@ export default function App() {
     return [];
   });
   const [bendaharaList, setBendaharaList] = useState<BendaharaRecord[]>(() => {
-    const local = localStorage.getItem('smartsantri_bendaharaList');
-    return local ? JSON.parse(local) : [];
+    try {
+      const local = localStorage.getItem('smartsantri_bendaharaList');
+      return local ? JSON.parse(local) : [];
+    } catch (e) {
+      console.error("Gagal membaca data bendahara dari localStorage:", e);
+      return [];
+    }
   });
   const [keamananList, setKeamananList] = useState<KeamananRecord[]>(() => {
-    const local = localStorage.getItem('smartsantri_keamananList');
-    return local ? JSON.parse(local) : [];
+    try {
+      const local = localStorage.getItem('smartsantri_keamananList');
+      return local ? JSON.parse(local) : [];
+    } catch (e) {
+      console.error("Gagal membaca data keamanan dari localStorage:", e);
+      return [];
+    }
   });
   const [humasList, setHumasList] = useState<HumasAgenda[]>([]);
   const [pendidikanList, setPendidikanList] = useState<KelasPendidikan[]>([]);

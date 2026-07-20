@@ -164,6 +164,8 @@ CREATE TABLE IF NOT EXISTS lembaga (
     kode VARCHAR(20) NOT NULL, -- MA, MTs, MADIN, TAHFIDZ, dll
     deskripsi TEXT,
     gender VARCHAR(10) DEFAULT 'Putra' CHECK (gender IN ('Putra', 'Putri')),
+    jenis VARCHAR(20) DEFAULT 'Formal' CHECK (jenis IN ('Formal', 'Internal')),
+    logo TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
     CONSTRAINT lembaga_kode_gender_key UNIQUE (kode, gender)
 );
@@ -176,6 +178,16 @@ BEGIN
         ALTER TABLE lembaga ADD COLUMN gender VARCHAR(10) DEFAULT 'Putra' CHECK (gender IN ('Putra', 'Putri'));
     END IF;
     
+    -- Tambah kolom jenis jika belum ada
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='lembaga' AND column_name='jenis') THEN
+        ALTER TABLE lembaga ADD COLUMN jenis VARCHAR(20) DEFAULT 'Formal' CHECK (jenis IN ('Formal', 'Internal'));
+    END IF;
+
+    -- Tambah kolom logo jika belum ada
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='lembaga' AND column_name='logo') THEN
+        ALTER TABLE lembaga ADD COLUMN logo TEXT;
+    END IF;
+
     -- Hapus constraint lama yang membuat kode unik global (jika ada)
     ALTER TABLE lembaga DROP CONSTRAINT IF EXISTS lembaga_kode_key;
     

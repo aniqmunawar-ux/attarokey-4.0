@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   School, Plus, Trash2, Edit, Users, BookOpen, ChevronRight, 
-  ArrowLeft, Search, GraduationCap, ArrowLeftRight, Check, CheckCircle2, UserCheck, AlertCircle, X
+  ArrowLeft, Search, GraduationCap, ArrowLeftRight, Check, CheckCircle2, UserCheck, AlertCircle, X, MoreVertical
 } from 'lucide-react';
 import { Lembaga, Kelas, Santri, KategoriRombel, KelompokRombel, RombelAssignment } from '../../types';
 import SantriDetailModal from '../sekretaris/SantriDetailModal';
@@ -83,6 +83,10 @@ export default function LembagaKelasSub({
   const [selectedLembaga, setSelectedLembaga] = useState<Lembaga | null>(null);
   const [selectedKelas, setSelectedKelas] = useState<Kelas | null>(null);
   
+  // Dropdown Menu States
+  const [activeMenuLembagaId, setActiveMenuLembagaId] = useState<string | null>(null);
+  const [activeMenuKelasId, setActiveMenuKelasId] = useState<string | null>(null);
+  
   // Modal & Detail States
   const [selectedSantriForDetail, setSelectedSantriForDetail] = useState<Santri | null>(null);
   
@@ -140,8 +144,8 @@ export default function LembagaKelasSub({
       lower.includes('pondok') || 
       lower.includes('kitab') || 
       lower.includes('internal') ||
-      l.kode.toLowerCase().includes('madin') ||
-      l.kode.toLowerCase().includes('tahf')
+      (l.kode && l.kode.toLowerCase().includes('madin')) ||
+      (l.kode && l.kode.toLowerCase().includes('tahf'))
     ) {
       return 'Internal';
     }
@@ -223,7 +227,16 @@ export default function LembagaKelasSub({
       });
     } else {
       const newLembagaId = 'L-' + Date.now();
-      const autoKode = generateInitials(lemNama) || 'LEM';
+      let autoKode = generateInitials(lemNama) || 'LEM';
+      
+      // Make autoKode unique for this gender to avoid UNIQUE constraint violation on (kode, gender)
+      let baseKode = autoKode;
+      let counter = 1;
+      while (lembagasList.some(l => l.kode === autoKode && l.gender === selectedGender)) {
+        autoKode = `${baseKode}${counter}`;
+        counter++;
+      }
+
       const savedLem = await onAddLembaga({
         id: newLembagaId,
         nama: lemNama,
@@ -505,36 +518,59 @@ export default function LembagaKelasSub({
                       </div>
 
                       {/* Content on the right */}
-                      <div className="flex-1 p-4 flex flex-col justify-between min-w-0">
+                      <div className="flex-1 p-4 pt-6 flex flex-col justify-between min-w-0">
                         <div>
-                          <div className="flex items-start justify-between gap-2">
-                            <h3 className="text-sm font-black text-slate-800 leading-snug group-hover:text-emerald-700 transition-colors truncate">
+                          <div className="flex items-start justify-between gap-3">
+                            <h3 className="text-base md:text-lg font-black text-slate-800 leading-snug group-hover:text-emerald-700 transition-colors truncate">
                               {l.nama}
                             </h3>
 
-                            {/* Edit / Delete Buttons */}
+                            {/* Three-dot Dropdown */}
                             {canWriteCurrent && (
-                              <div className="flex items-center gap-1 opacity-45 hover:opacity-100 transition-opacity shrink-0">
+                              <div className="relative shrink-0">
                                 <button
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleOpenLembagaModal(l);
+                                    setActiveMenuLembagaId(activeMenuLembagaId === l.id ? null : l.id);
                                   }}
-                                  className="p-1 rounded hover:bg-slate-100 text-slate-600 transition-all"
-                                  title="Edit Lembaga"
+                                  className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition-all cursor-pointer"
+                                  title="Menu"
                                 >
-                                  <Edit className="h-3.5 w-3.5" />
+                                  <MoreVertical className="h-4.5 w-4.5" />
                                 </button>
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleDeleteLembagaClick(l.id, l.nama);
-                                  }}
-                                  className="p-1 rounded hover:bg-rose-50 text-rose-600 transition-all"
-                                  title="Hapus Lembaga"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
+                                {activeMenuLembagaId === l.id && (
+                                  <>
+                                    <div 
+                                      className="fixed inset-0 z-10" 
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setActiveMenuLembagaId(null);
+                                      }}
+                                    />
+                                    <div className="absolute right-0 mt-1 w-28 bg-white border border-slate-200 rounded-xl shadow-lg z-25 py-1 text-xs font-bold text-slate-700">
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setActiveMenuLembagaId(null);
+                                          handleOpenLembagaModal(l);
+                                        }}
+                                        className="w-full text-left px-3 py-1.5 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                                      >
+                                        Edit
+                                      </button>
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setActiveMenuLembagaId(null);
+                                          handleDeleteLembagaClick(l.id, l.nama);
+                                        }}
+                                        className="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600 hover:text-rose-700 transition-colors"
+                                      >
+                                        Hapus
+                                      </button>
+                                    </div>
+                                  </>
+                                )}
                               </div>
                             )}
                           </div>
@@ -638,23 +674,53 @@ export default function LembagaKelasSub({
                               <span>{c.nama}</span>
                             </h4>
 
+                            {/* Three-dot Dropdown */}
                             {canWriteCurrent && (
-                              <div className="flex items-center gap-0.5 opacity-40 hover:opacity-100 transition-opacity">
+                              <div className="relative shrink-0">
                                 <button
-                                  onClick={(e) => { e.stopPropagation(); handleOpenKelasModal(c); }}
-                                  className="p-1 rounded text-slate-600 hover:bg-slate-100"
-                                  title="Edit Kelas"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveMenuKelasId(activeMenuKelasId === c.id ? null : c.id);
+                                  }}
+                                  className="p-1 rounded hover:bg-slate-200 text-slate-500 transition-all cursor-pointer"
+                                  title="Menu Kelas"
                                 >
-                                  <Edit className="h-3 w-3" />
+                                  <MoreVertical className="h-3.5 w-3.5" />
                                 </button>
-                                {!isDefault && (
-                                  <button
-                                    onClick={(e) => { e.stopPropagation(); handleDeleteKelasClick(c.id, c.nama); }}
-                                    className="p-1 rounded text-rose-600 hover:bg-rose-50"
-                                    title="Hapus Kelas"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
-                                  </button>
+                                {activeMenuKelasId === c.id && (
+                                  <>
+                                    <div 
+                                      className="fixed inset-0 z-10" 
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setActiveMenuKelasId(null);
+                                      }}
+                                    />
+                                    <div className="absolute right-0 mt-1 w-24 bg-white border border-slate-250 rounded-lg shadow-md z-20 py-1 text-[11px] font-bold text-slate-700">
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setActiveMenuKelasId(null);
+                                          handleOpenKelasModal(c);
+                                        }}
+                                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                                      >
+                                        Edit
+                                      </button>
+                                      {!isDefault && (
+                                        <button
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setActiveMenuKelasId(null);
+                                            handleDeleteKelasClick(c.id, c.nama);
+                                          }}
+                                          className="w-full text-left px-2.5 py-1.5 hover:bg-rose-50 text-rose-600 hover:text-rose-700 transition-colors"
+                                        >
+                                          Hapus
+                                        </button>
+                                      )}
+                                    </div>
+                                  </>
                                 )}
                               </div>
                             )}

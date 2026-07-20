@@ -14,7 +14,7 @@ import { DEFAULT_ROLES } from '../lib/permissions';
 import LembagaKelasSub from './pendidikan/LembagaKelasSub';
 import RombelSub from './pendidikan/RombelSub';
 import DataAkademikSub from './pendidikan/DataAkademikSub';
-import { fetchTableData, insertTableRow, updateTableRow, deleteTableRow } from '../lib/api';
+import { fetchTableData, insertTableRow, updateTableRow, deleteTableRow, safeLocalStorageSetItem } from '../lib/api';
 
 // Initial Mock Data matching SQL seeds
 const INITIAL_LEMBAGA: Lembaga[] = [];
@@ -233,25 +233,25 @@ export default function PendidikanView({
     return () => clearInterval(interval);
   }, []);
 
-  // Backup state changes to localStorage
+  // Backup state changes to localStorage safely
   useEffect(() => {
-    localStorage.setItem('smartsantri_lembagas', JSON.stringify(lembagasList));
+    safeLocalStorageSetItem('smartsantri_lembagas', JSON.stringify(lembagasList));
   }, [lembagasList]);
 
   useEffect(() => {
-    localStorage.setItem('smartsantri_kelas', JSON.stringify(kelasList));
+    safeLocalStorageSetItem('smartsantri_kelas', JSON.stringify(kelasList));
   }, [kelasList]);
 
   useEffect(() => {
-    localStorage.setItem('smartsantri_rombel_categories', JSON.stringify(categoriesList));
+    safeLocalStorageSetItem('smartsantri_rombel_categories', JSON.stringify(categoriesList));
   }, [categoriesList]);
 
   useEffect(() => {
-    localStorage.setItem('smartsantri_rombel_groups', JSON.stringify(groupsList));
+    safeLocalStorageSetItem('smartsantri_rombel_groups', JSON.stringify(groupsList));
   }, [groupsList]);
 
   useEffect(() => {
-    localStorage.setItem('smartsantri_rombel_assignments', JSON.stringify(assignmentsList));
+    safeLocalStorageSetItem('smartsantri_rombel_assignments', JSON.stringify(assignmentsList));
   }, [assignmentsList]);
 
 

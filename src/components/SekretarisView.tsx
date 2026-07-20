@@ -103,32 +103,35 @@ export default function SekretarisView({
   const [showSortDropdown, setShowSortDropdown] = useState<boolean>(false);
   const [showPageJumpDropdown, setShowPageJumpDropdown] = useState<boolean>(false);
   const [visibleColumns, setVisibleColumns] = useState<Record<string, boolean>>({
-    nisn: false,
     nism: false,
-    nik: false,
     noKk: false,
-    gender: true,
-    pendidikanTerakhir: true,
+    tempatLahir: false,
+    tanggalLahir: false,
+    gender: false,
+    pendidikanTerakhir: false,
     anakKe: false,
     dariBersaudara: false,
-    namaAyah: true,
+    namaAyah: false,
     nikAyah: false,
     pekerjaanAyah: false,
     pendidikanAyah: false,
-    namaIbu: true,
+    namaIbu: false,
     nikIbu: false,
     pekerjaanIbu: false,
     pendidikanIbu: false,
-    alamat: true,
-    rt: true,
-    rw: true,
-    jarakRumah: true,
-    noHp: true,
-    statusDomisili: true,
-    tanggalMasuk: true,
+    alamat: false,
+    rt: false,
+    rw: false,
+    desa: false,
+    kecamatan: false,
+    kabupaten: false,
+    provinsi: false,
+    jarakRumah: false,
+    noHp: false,
+    statusDomisili: false,
+    tanggalMasuk: false,
     tanggalKeluar: false,
-    statusKeanggotaan: true,
-    statusEmis: true,
+    catatan: false,
   });
 
   // Modal / Wizard States
@@ -147,6 +150,25 @@ export default function SekretarisView({
   const [isBulkEditOpen, setIsBulkEditOpen] = useState(false);
   const [isMobileBulkOpen, setIsMobileBulkOpen] = useState(false);
   const [isMobileFloatingDropdownOpen, setIsMobileFloatingDropdownOpen] = useState(false);
+
+  const columnConfigRef = React.useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        columnConfigRef.current && 
+        !columnConfigRef.current.contains(event.target as Node)
+      ) {
+        setShowColumnConfig(false);
+      }
+    };
+    if (showColumnConfig) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showColumnConfig]);
 
   const [deleteConfirm, setDeleteConfirm] = useState<{
     isOpen: boolean;
@@ -1123,9 +1145,10 @@ export default function SekretarisView({
   return (
     <div className="space-y-6">
       
-      {/* Tab Switcher & Action Headers */}
+      {/* Tab Switcher & Action Headers inside Sticky Wrapper */}
       {subTab !== 'monitoring' && (
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="bg-slate-50/60 -mx-4 px-4 py-4 sm:-mx-6 sm:px-6 md:-mx-8 md:px-8 space-y-4 border-b border-slate-200/50">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl flex flex-wrap items-center gap-x-2">
               {subTab === 'overview' ? (
@@ -1252,12 +1275,11 @@ export default function SekretarisView({
             </div>
           )}
         </div>
-      )}
 
-      {/* Main Controls Card (Search, View Toggle, Filter Button) */}
-      {subTab !== 'cetak' && subTab !== 'overview' && subTab !== 'monitoring' && (
-        <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm sm:p-5 sticky top-16 z-30">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center">
+        {/* Main Controls Card (Search, View Toggle, Filter Button) */}
+        {subTab !== 'cetak' && subTab !== 'overview' && (
+          <div className="sticky top-16 z-[45] bg-white/95 backdrop-blur-md p-4 rounded-2xl border border-slate-200/80 shadow-md sm:p-5">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center">
           
           {/* Real-time Search Box with Filter & Sort inline on mobile */}
           <div className="flex items-center gap-2 w-full md:flex-1">
@@ -1491,7 +1513,10 @@ export default function SekretarisView({
 
             {/* Column Visibility Configuration Button (Only for Table mode & Santri subtab) */}
             {viewMode === 'table' && subTab === 'santri' && (
-              <div className={`relative flex-1 sm:flex-none shrink-0 ${isSelectionMode ? 'hidden sm:block' : 'block'}`}>
+              <div 
+                ref={columnConfigRef}
+                className={`relative flex-1 sm:flex-none shrink-0 ${isSelectionMode ? 'hidden sm:block' : 'block'}`}
+              >
                 <button
                   id="btn-column-visibility-toggle"
                   type="button"
@@ -1512,7 +1537,7 @@ export default function SekretarisView({
                   {showColumnConfig && (
                     <>
                       <div 
-                        className="fixed inset-0 z-40" 
+                        className="fixed inset-0 z-40 bg-transparent" 
                         onClick={() => setShowColumnConfig(false)} 
                       />
                       <motion.div
@@ -1528,10 +1553,10 @@ export default function SekretarisView({
                         <div className="max-h-60 overflow-y-auto space-y-2 pr-1 scrollbar-thin">
                           {Object.keys(visibleColumns).map((colKey) => {
                             const labels: Record<string, string> = {
-                              nisn: 'NISN',
                               nism: 'NISM',
-                              nik: 'NIK',
                               noKk: 'No. KK',
+                              tempatLahir: 'Tempat Lahir',
+                              tanggalLahir: 'Tanggal Lahir',
                               gender: 'Gender',
                               pendidikanTerakhir: 'Pendidikan Terakhir',
                               anakKe: 'Anak Ke',
@@ -1547,13 +1572,16 @@ export default function SekretarisView({
                               alamat: 'Alamat',
                               rt: 'RT',
                               rw: 'RW',
+                              desa: 'Desa / Kelurahan',
+                              kecamatan: 'Kecamatan',
+                              kabupaten: 'Kabupaten / Kota',
+                              provinsi: 'Provinsi',
                               jarakRumah: 'Jarak Rumah',
                               noHp: 'Nomor HP',
                               statusDomisili: 'Status Domisili',
                               tanggalMasuk: 'Tanggal Masuk',
                               tanggalKeluar: 'Tanggal Keluar',
-                              statusKeanggotaan: 'Status Keanggotaan',
-                              statusEmis: 'Status Emis',
+                              catatan: 'Catatan',
                             };
                             return (
                               <label 
@@ -1577,7 +1605,7 @@ export default function SekretarisView({
                           })}
                         </div>
                         <div className="mt-3 pt-2 border-t border-slate-50 text-[10px] text-slate-400 italic">
-                          * Kolom Nama, NIS, TTL, Desa, Kec, Kab, Prov, dan Catatan selalu ditampilkan.
+                          * Kolom No, Nama, NIS, NISN, NIK, Status, Emis, dan Aksi selalu ditampilkan.
                         </div>
                       </motion.div>
                     </>
@@ -2004,6 +2032,8 @@ export default function SekretarisView({
             </motion.div>
           )}
         </AnimatePresence>
+      </div>
+      )}
       </div>
       )}
 
