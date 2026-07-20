@@ -1,0 +1,896 @@
+import React from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { 
+  ArrowUp, 
+  ArrowDown, 
+  ArrowUpDown, 
+  Eye, 
+  Pencil, 
+  MoreVertical, 
+  CheckSquare, 
+  Printer, 
+  Trash2,
+  Check,
+  X
+} from 'lucide-react';
+import { Santri } from '../../../types';
+import { renderSantriAvatar } from '../../SekretarisHelper';
+import { MembershipBadge } from '../components/HelperComponents';
+
+interface SantriTableViewProps {
+  paginatedSantri: Santri[];
+  startIndex: number;
+  isSelectionMode: boolean;
+  selectedSantriIds: string[];
+  setSelectedSantriIds: (ids: string[]) => void;
+  visibleColumns: Record<string, boolean>;
+  sortKey: string;
+  sortDirection: 'asc' | 'desc';
+  setSortKey: (key: string) => void;
+  setSortDirection: (dir: 'asc' | 'desc') => void;
+  setSelectedSantri: (s: Santri) => void;
+  handleStartEditSantri: (s: Santri) => void;
+  handlePrintClick: (s: Santri) => void;
+  handleDeleteClick: (id: string, name: string) => void;
+  activeDesktopDropdownId: string | null;
+  setActiveDesktopDropdownId: (id: string | null) => void;
+  activeSantriDropdownId: string | null;
+  setActiveSantriDropdownId: (id: string | null) => void;
+  setIsSelectionMode: (val: boolean) => void;
+  canWritePutra: boolean;
+  canWritePutri: boolean;
+}
+
+const isSantriDataComplete = (s: Santri): boolean => {
+  const requiredFields: (keyof Santri)[] = [
+    'nis', 'nama', 'nisn', 'nism', 'nik', 'noKk', 'tempatLahir', 'tanggalLahir',
+    'gender', 'pendidikanTerakhir', 'namaAyah', 'nikAyah', 'pekerjaanAyah', 'pendidikanAyah',
+    'namaIbu', 'nikIbu', 'pekerjaanIbu', 'pendidikanIbu', 'alamat', 'rt', 'rw', 'desa',
+    'kecamatan', 'kabupaten', 'provinsi', 'noHp', 'statusKeanggotaan', 'statusEmis'
+  ];
+  
+  for (const field of requiredFields) {
+    const val = s[field];
+    if (val === undefined || val === null || String(val).trim() === '') {
+      return false;
+    }
+  }
+
+  if (s.statusKeanggotaan === 'Aktif') {
+    if (!s.statusDomisili || String(s.statusDomisili).trim() === '') {
+      return false;
+    }
+  }
+
+  return true;
+};
+
+const isMonitoringWajibComplete = (s: Santri): boolean => {
+  const wajibFields: (keyof Santri)[] = [
+    'nis', 'gender', 'nik', 'nisn', 'tempatLahir', 'tanggalLahir',
+    'desa', 'kecamatan', 'kabupaten', 'provinsi', 'pendidikanTerakhir',
+    'namaAyah', 'namaIbu', 'statusKeanggotaan', 'noHp', 'tanggalMasuk', 'statusEmis'
+  ];
+  
+  for (const field of wajibFields) {
+    const val = s[field];
+    if (val === undefined || val === null || String(val).trim() === '') {
+      return false;
+    }
+  }
+  return true;
+};
+
+export default function SantriTableView({
+  paginatedSantri,
+  startIndex,
+  isSelectionMode,
+  selectedSantriIds,
+  setSelectedSantriIds,
+  visibleColumns,
+  sortKey,
+  sortDirection,
+  setSortKey,
+  setSortDirection,
+  setSelectedSantri,
+  handleStartEditSantri,
+  handlePrintClick,
+  handleDeleteClick,
+  activeDesktopDropdownId,
+  setActiveDesktopDropdownId,
+  activeSantriDropdownId,
+  setActiveSantriDropdownId,
+  setIsSelectionMode,
+  canWritePutra,
+  canWritePutri
+}: SantriTableViewProps) {
+  const [lastSelectedIndex, setLastSelectedIndex] = React.useState<number | null>(null);
+  const [lastAction, setLastAction] = React.useState<'select' | 'deselect' | null>(null);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const [dragStart, setDragStart] = React.useState<{ pageX: number; pageY: number } | null>(null);
+  const [dragBox, setDragBox] = React.useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const mousePosRef = React.useRef<{ clientX: number; clientY: number } | null>(null);
+  const initialSelectedIdsRef = React.useRef<string[]>([]);
+
+  const lastSelectedIndexRef = React.useRef(lastSelectedIndex);
+  const lastActionRef = React.useRef(lastAction);
+  const paginatedSantriRef = React.useRef(paginatedSantri);
+  const selectedSantriIdsRef = React.useRef(selectedSantriIds);
+  const draggedRef = React.useRef<boolean>(false);
+  const clickedIdRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    lastSelectedIndexRef.current = lastSelectedIndex;
+  }, [lastSelectedIndex]);
+
+  React.useEffect(() => {
+    lastActionRef.current = lastAction;
+  }, [lastAction]);
+
+  React.useEffect(() => {
+    paginatedSantriRef.current = paginatedSantri;
+  }, [paginatedSantri]);
+
+  React.useEffect(() => {
+    selectedSantriIdsRef.current = selectedSantriIds;
+  }, [selectedSantriIds]);
+
+  const toggleSingleSelection = (id: string, shiftKey: boolean) => {
+    const paginated = paginatedSantriRef.current;
+    const lastIdx = lastSelectedIndexRef.current;
+    const lastAct = lastActionRef.current;
+    const prevSelected = selectedSantriIdsRef.current;
+
+    const index = paginated.findIndex(x => x.id === id);
+    if (index === -1) return;
+
+    const s = paginated[index];
+    const isSelected = prevSelected.includes(s.id);
+
+    if (shiftKey && lastIdx !== null && lastAct !== null) {
+      const start = Math.min(lastIdx, index);
+      const end = Math.max(lastIdx, index);
+      const rangeIds = paginated.slice(start, end + 1).map(x => x.id);
+
+      if (lastAct === 'select') {
+        const unionSet = new Set([...prevSelected, ...rangeIds]);
+        setSelectedSantriIds(Array.from(unionSet));
+      } else { // 'deselect'
+        setSelectedSantriIds(prevSelected.filter(x => !rangeIds.includes(x)));
+      }
+    } else {
+      if (isSelected) {
+        setLastSelectedIndex(index);
+        setLastAction('deselect');
+        setSelectedSantriIds(prevSelected.filter(x => x !== s.id));
+      } else {
+        setLastSelectedIndex(index);
+        setLastAction('select');
+        setSelectedSantriIds([...prevSelected, s.id]);
+      }
+    }
+  };
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (!isSelectionMode) return;
+    if (e.button !== 0) return; // Left click only
+
+    const target = e.target as HTMLElement;
+    if (
+      target.closest('button') || 
+      target.closest('select') || 
+      target.closest('a') ||
+      target.closest('thead') || // Ignore clicks starting on the table header
+      target.closest('.relative.inline-block') // Dropdown menu trigger
+    ) {
+      return;
+    }
+
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+
+    initialSelectedIdsRef.current = selectedSantriIds;
+    draggedRef.current = false;
+
+    // Find closest row to determine clicked target
+    const rowEl = target.closest('[data-drag-id]');
+    clickedIdRef.current = rowEl?.getAttribute('data-drag-id') || null;
+
+    setDragStart({ pageX: e.clientX + window.scrollX, pageY: e.clientY + window.scrollY });
+    setDragBox(null);
+    e.preventDefault();
+  };
+
+  React.useEffect(() => {
+    if (!dragStart) {
+      mousePosRef.current = null;
+      return;
+    }
+
+    mousePosRef.current = { clientX: dragStart.pageX - window.scrollX, clientY: dragStart.pageY - window.scrollY };
+    let animationFrameId: number;
+
+    const updateSelection = () => {
+      const container = containerRef.current;
+      const mousePos = mousePosRef.current;
+      if (!container || !mousePos) return;
+
+      const containerRect = container.getBoundingClientRect();
+
+      // Page-absolute box coordinates
+      const currentPageX = mousePos.clientX + window.scrollX;
+      const currentPageY = mousePos.clientY + window.scrollY;
+
+      const dist = Math.sqrt(
+        Math.pow(currentPageX - dragStart.pageX, 2) + 
+        Math.pow(currentPageY - dragStart.pageY, 2)
+      );
+
+      if (dist <= 4 && !draggedRef.current) {
+        setDragBox(null);
+        return;
+      }
+
+      draggedRef.current = true;
+
+      const pageLeft = Math.min(dragStart.pageX, currentPageX);
+      const pageTop = Math.min(dragStart.pageY, currentPageY);
+      const pageWidth = Math.abs(dragStart.pageX - currentPageX);
+      const pageHeight = Math.abs(dragStart.pageY - currentPageY);
+      const pageRight = pageLeft + pageWidth;
+      const pageBottom = pageTop + pageHeight;
+
+      // Convert page-absolute coordinates to container-relative coordinates for rendering the absolute dragBox
+      const containerPageLeft = containerRect.left + window.scrollX;
+      const containerPageTop = containerRect.top + window.scrollY;
+
+      const left = pageLeft - containerPageLeft + container.scrollLeft;
+      const top = pageTop - containerPageTop + container.scrollTop;
+
+      setDragBox({ left, top, width: pageWidth, height: pageHeight });
+
+      const itemElements = container.querySelectorAll('[data-drag-id]');
+      const intersectedIds: string[] = [];
+
+      itemElements.forEach((el) => {
+        const elRect = el.getBoundingClientRect();
+        const id = el.getAttribute('data-drag-id');
+        if (!id) return;
+
+        const elPageLeft = elRect.left + window.scrollX;
+        const elPageRight = elRect.right + window.scrollX;
+        const elPageTop = elRect.top + window.scrollY;
+        const elPageBottom = elRect.bottom + window.scrollY;
+
+        const isOverlapping = !(
+          elPageRight < pageLeft ||
+          elPageLeft > pageRight ||
+          elPageBottom < pageTop ||
+          elPageTop > pageBottom
+        );
+
+        if (isOverlapping) {
+          intersectedIds.push(id);
+        }
+      });
+
+      const unionSet = new Set([...initialSelectedIdsRef.current, ...intersectedIds]);
+      setSelectedSantriIds(Array.from(unionSet));
+    };
+
+    const scrollAndLoop = () => {
+      const mousePos = mousePosRef.current;
+      if (!mousePos) return;
+
+      const viewportHeight = window.innerHeight;
+      const { clientY } = mousePos;
+      const scrollThreshold = 60; // distance from top/bottom edge to start scrolling
+      const maxScrollSpeed = 15; // max scroll increment in pixels
+
+      let scrolled = false;
+
+      if (clientY > viewportHeight - scrollThreshold) {
+        const ratio = (clientY - (viewportHeight - scrollThreshold)) / scrollThreshold;
+        const speed = Math.max(1, Math.min(maxScrollSpeed, ratio * maxScrollSpeed));
+        window.scrollBy(0, speed);
+        scrolled = true;
+      } else if (clientY < scrollThreshold) {
+        const ratio = (scrollThreshold - clientY) / scrollThreshold;
+        const speed = Math.max(1, Math.min(maxScrollSpeed, ratio * maxScrollSpeed));
+        window.scrollBy(0, -speed);
+        scrolled = true;
+      }
+
+      updateSelection();
+      animationFrameId = requestAnimationFrame(scrollAndLoop);
+    };
+
+    animationFrameId = requestAnimationFrame(scrollAndLoop);
+
+    const handleMouseMove = (e: MouseEvent) => {
+      mousePosRef.current = { clientX: e.clientX, clientY: e.clientY };
+      updateSelection();
+    };
+
+    const handleMouseUp = (e: MouseEvent) => {
+      if (!draggedRef.current && clickedIdRef.current) {
+        toggleSingleSelection(clickedIdRef.current, e.shiftKey);
+      }
+      setDragStart(null);
+      setDragBox(null);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+
+    return () => {
+      cancelAnimationFrame(animationFrameId);
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [dragStart, setSelectedSantriIds]);
+
+  const handleRowClick = (e: React.MouseEvent, index: number, s: Santri) => {
+    if (!isSelectionMode) return;
+
+    const target = e.target as HTMLElement;
+    if (
+      target.closest('button') || 
+      target.closest('input') || 
+      target.closest('select') || 
+      target.closest('a') ||
+      target.closest('.relative.inline-block')
+    ) {
+      return;
+    }
+  };
+
+  const renderSortHeader = (key: string, label: string, isSticky: boolean = false) => {
+    const isSorted = sortKey === key;
+    const stickyLeftClass = key === 'nama'
+      ? (isSelectionMode ? 'sm:left-28 md:left-32' : 'sm:left-16 md:left-20')
+      : (isSelectionMode ? 'sm:left-12' : 'sm:left-0');
+    return (
+      <th 
+        onClick={() => {
+          if (sortKey === key) {
+            setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
+          } else {
+            setSortKey(key);
+            setSortDirection('asc');
+          }
+        }}
+        className={`px-6 py-4 cursor-pointer transition-all select-none font-display text-xs font-bold uppercase tracking-wider ${
+          isSticky 
+            ? `static sm:sticky ${stickyLeftClass} bg-slate-50 hover:bg-slate-100 z-20 sm:shadow-[2px_0_5px_rgba(0,0,0,0.05)] md:w-[272px] w-[200px] md:min-w-[272px] min-w-[200px]` 
+            : 'bg-slate-55 hover:bg-slate-100/80 text-slate-400'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 justify-start">
+          <span className="text-slate-400">{label}</span>
+          {isSorted ? (
+            sortDirection === 'asc' ? (
+              <ArrowUp className="h-3 w-3 text-emerald-700 font-bold shrink-0" />
+            ) : (
+              <ArrowDown className="h-3 w-3 text-emerald-700 font-bold shrink-0" />
+            )
+          ) : (
+            <ArrowUpDown className="h-3 w-3 text-slate-300 hover:text-slate-500 shrink-0" />
+          )}
+        </div>
+      </th>
+    );
+  };
+
+  return (
+    <div 
+      ref={containerRef}
+      onMouseDown={handleMouseDown}
+      className="relative overflow-x-auto rounded-2xl border border-slate-100 bg-white shadow-sm scrollbar-thin select-none min-h-[320px]"
+    >
+      {dragBox && (
+        <div
+          className="absolute border border-[#00b0f0] bg-[#00b0f0]/15 pointer-events-none z-[15] rounded"
+          style={{
+            left: dragBox.left,
+            top: dragBox.top,
+            width: dragBox.width,
+            height: dragBox.height,
+          }}
+        />
+      )}
+      <table className="w-full border-collapse text-left text-sm text-slate-600 min-w-[2000px]">
+        <thead className="bg-slate-50 text-xs font-semibold text-slate-400 uppercase tracking-wider">
+          <tr>
+            {isSelectionMode && (
+              <th className="px-3 py-4 text-center sticky left-0 bg-slate-50 z-20 border-r border-slate-100 w-12 min-w-[48px]">
+                <div className="flex items-center justify-center">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                    checked={paginatedSantri.length > 0 && paginatedSantri.every(s => selectedSantriIds.includes(s.id))}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        const newIds = [...selectedSantriIds];
+                        paginatedSantri.forEach(s => {
+                          if (!newIds.includes(s.id)) {
+                            newIds.push(s.id);
+                          }
+                        });
+                        setSelectedSantriIds(newIds);
+                      } else {
+                        const paginatedIds = paginatedSantri.map(s => s.id);
+                        setSelectedSantriIds(selectedSantriIds.filter(id => !paginatedIds.includes(id)));
+                      }
+                    }}
+                  />
+                </div>
+              </th>
+            )}
+            {/* Nomor Column (Sticky Left) */}
+            <th className={`px-4 py-4 static sm:sticky ${isSelectionMode ? 'sm:left-12' : 'sm:left-0'} bg-slate-50 z-20 sm:shadow-[2px_0_5px_rgba(0,0,0,0.05)] w-16 min-w-[64px] md:w-20 md:min-w-[80px] font-display text-xs font-bold uppercase tracking-wider text-slate-400 border-r border-slate-100 text-center`}>
+              No.
+            </th>
+            {/* Selalu Terlihat: Nama (berisi foto juga) */}
+            {renderSortHeader('nama', 'Nama Lengkap', true)}
+            {renderSortHeader('nis', 'NIS')}
+            
+            {/* Toggable */}
+            {visibleColumns.nisn && renderSortHeader('nisn', 'NISN')}
+            {visibleColumns.nism && renderSortHeader('nism', 'NISM')}
+            {visibleColumns.nik && renderSortHeader('nik', 'NIK')}
+            {visibleColumns.noKk && renderSortHeader('noKk', 'No. KK')}
+            
+            {/* Selalu Terlihat */}
+            {renderSortHeader('tempatLahir', 'Tempat Lahir')}
+            {renderSortHeader('tanggalLahir', 'Tanggal Lahir')}
+            
+            {/* Toggable */}
+            {visibleColumns.gender && renderSortHeader('gender', 'Gender')}
+            {visibleColumns.pendidikanTerakhir && renderSortHeader('pendidikanTerakhir', 'Pendidikan Terakhir')}
+            {visibleColumns.anakKe && renderSortHeader('anakKe', 'Anak Ke')}
+            {visibleColumns.dariBersaudara && renderSortHeader('dariBersaudara', 'Jumlah Saudara')}
+            {visibleColumns.namaAyah && renderSortHeader('namaAyah', 'Nama Ayah')}
+            {visibleColumns.nikAyah && renderSortHeader('nikAyah', 'NIK Ayah')}
+            {visibleColumns.pekerjaanAyah && renderSortHeader('pekerjaanAyah', 'Pekerjaan Ayah')}
+            {visibleColumns.pendidikanAyah && renderSortHeader('pendidikanAyah', 'Pendidikan Ayah')}
+            {visibleColumns.namaIbu && renderSortHeader('namaIbu', 'Nama Ibu')}
+            {visibleColumns.nikIbu && renderSortHeader('nikIbu', 'NIK Ibu')}
+            {visibleColumns.pekerjaanIbu && renderSortHeader('pekerjaanIbu', 'Pekerjaan Ibu')}
+            {visibleColumns.pendidikanIbu && renderSortHeader('pendidikanIbu', 'Pendidikan Ibu')}
+            {visibleColumns.alamat && renderSortHeader('alamat', 'Alamat')}
+            {visibleColumns.rt && renderSortHeader('rt', 'RT')}
+            {visibleColumns.rw && renderSortHeader('rw', 'RW')}
+            
+            {/* Selalu Terlihat */}
+            {renderSortHeader('desa', 'Desa / Kelurahan')}
+            {renderSortHeader('kecamatan', 'Kecamatan')}
+            {renderSortHeader('kabupaten', 'Kabupaten / Kota')}
+            {renderSortHeader('provinsi', 'Provinsi')}
+            
+            {/* Toggable */}
+            {visibleColumns.jarakRumah && renderSortHeader('jarakRumah', 'Jarak (km)')}
+            {visibleColumns.noHp && renderSortHeader('noHp', 'No. HP Wali')}
+            {visibleColumns.statusKeanggotaan && renderSortHeader('statusKeanggotaan', 'Status Keanggotaan')}
+            {visibleColumns.statusDomisili && renderSortHeader('statusDomisili', 'Status Domisili')}
+            {visibleColumns.tanggalMasuk && renderSortHeader('tanggalMasuk', 'Tgl Masuk')}
+            {visibleColumns.tanggalKeluar && renderSortHeader('tanggalKeluar', 'Tgl Keluar')}
+            {visibleColumns.statusEmis && renderSortHeader('statusEmis', 'Status Emis')}
+            
+            {/* Selalu Terlihat */}
+            {renderSortHeader('catatan', 'Catatan')}
+            
+            <th className={`px-2 py-4 md:px-6 text-center bg-slate-50 text-slate-400 font-display text-xs font-bold uppercase tracking-wider sticky right-0 z-20 shadow-[-2px_0_5px_rgba(0,0,0,0.05)] border-l border-slate-100 w-12 md:w-auto ${isSelectionMode ? 'hidden md:table-cell' : 'table-cell'}`}>Aksi</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {paginatedSantri.map((s, idx) => {
+            const isLastFew = paginatedSantri.length > 3 && idx >= paginatedSantri.length - 2;
+            const isSelected = selectedSantriIds.includes(s.id);
+            const canWriteForSantri = s.gender === 'Putra' ? canWritePutra : canWritePutri;
+            return (
+              <tr 
+                key={`${s.id}-${idx}`} 
+                data-drag-id={s.id}
+                onClick={(e) => handleRowClick(e, idx, s)}
+                className={`transition-colors group ${
+                  isSelectionMode ? 'cursor-pointer font-semibold' : ''
+                } ${
+                  isSelectionMode && isSelected
+                    ? 'bg-emerald-50/60 hover:bg-emerald-100/60'
+                    : 'hover:bg-slate-50/50'
+                }`}
+              >
+                 {isSelectionMode && (
+                  <td 
+                    className={`px-3 py-4 text-center sticky left-0 transition-colors z-10 border-r border-slate-100 w-12 min-w-[48px] ${
+                      isSelected ? 'bg-emerald-50' : 'bg-white group-hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-center">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer pointer-events-none"
+                        checked={isSelected}
+                        readOnly
+                      />
+                    </div>
+                  </td>
+                )}
+                {/* Nomor Column (Sticky Left) */}
+                <td className={`px-4 py-4 static sm:sticky ${isSelectionMode ? 'sm:left-12' : 'sm:left-0'} transition-colors z-10 sm:shadow-[2px_0_5px_rgba(0,0,0,0.02)] border-r border-slate-100 w-20 min-w-[80px] md:w-24 md:min-w-[96px] text-center font-mono text-xs font-semibold ${
+                  isSelectionMode && isSelected
+                    ? 'bg-emerald-50 text-emerald-800 font-bold'
+                    : 'bg-white text-slate-500 group-hover:bg-slate-50'
+                }`}>
+                  <div className="flex items-center justify-center gap-2">
+                    {isMonitoringWajibComplete(s) ? (
+                      <div 
+                        className="inline-flex h-4.5 w-4.5 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200 shrink-0 shadow-xs"
+                        title="Semua Data Wajib Monitoring Lengkap"
+                      >
+                        <Check className="h-2.5 w-2.5 stroke-[3.5]" />
+                      </div>
+                    ) : (
+                      <div 
+                        className="inline-flex h-4.5 w-4.5 items-center justify-center rounded-full bg-rose-50 text-rose-600 border border-rose-200 shrink-0 shadow-xs"
+                        title="Ada Data Wajib Monitoring Belum Lengkap"
+                      >
+                        <X className="h-2.5 w-2.5 stroke-[3.5]" />
+                      </div>
+                    )}
+                    <span>{startIndex + idx + 1}</span>
+                  </div>
+                </td>
+                {/* Name sticky column (Nama Lengkap) - Sticky on Desktop only */}
+                <td className={`px-6 py-4 font-medium static sm:sticky ${isSelectionMode ? 'sm:left-28 md:left-32' : 'sm:left-16 md:left-20'} transition-colors z-10 sm:shadow-[2px_0_5px_rgba(0,0,0,0.02)] border-r border-slate-50 md:w-[272px] w-[200px] md:min-w-[272px] min-w-[200px] ${
+                  isSelectionMode && isSelected
+                    ? 'bg-emerald-50 text-slate-900'
+                    : 'bg-white text-slate-900 group-hover:bg-slate-50'
+                }`}>
+                  <div className="flex items-center gap-3">
+                    {renderSantriAvatar(s, "h-9 w-9 shrink-0 rounded-full border border-slate-100 shadow-xs")}
+                    <p className="font-display text-sm font-bold text-slate-900 leading-tight whitespace-normal break-words md:max-w-[212px] max-w-[180px]">
+                      {s.nama}
+                    </p>
+                  </div>
+                </td>
+                
+                {/* NIS */}
+                <td className="px-6 py-4 whitespace-nowrap font-mono text-xs font-semibold text-slate-700">
+                  {s.nis}
+                </td>
+
+                {/* Toggable */}
+                {visibleColumns.nisn && (
+                  <td className="px-6 py-4 whitespace-nowrap font-mono text-xs text-slate-500">
+                    {s.nisn || '-'}
+                  </td>
+                )}
+                {visibleColumns.nism && (
+                  <td className="px-6 py-4 whitespace-nowrap font-mono text-xs text-slate-500">
+                    {s.nism || '-'}
+                  </td>
+                )}
+                {visibleColumns.nik && (
+                  <td className="px-6 py-4 whitespace-nowrap font-mono text-xs text-slate-500">
+                    {s.nik || '-'}
+                  </td>
+                )}
+                {visibleColumns.noKk && (
+                  <td className="px-6 py-4 whitespace-nowrap font-mono text-xs text-slate-500">
+                    {s.noKk || '-'}
+                  </td>
+                )}
+
+                {/* Selalu Terlihat: TTL */}
+                <td className="px-6 py-4 whitespace-nowrap text-xs font-medium text-slate-700 font-display">
+                  {s.tempatLahir || '-'}
+                </td>
+                <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-500 font-mono">
+                  {s.tanggalLahir || '-'}
+                </td>
+
+                {/* Toggable */}
+                {visibleColumns.gender && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs">
+                    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      s.gender === 'Putra' 
+                        ? 'bg-blue-50 text-blue-700' 
+                        : 'bg-pink-50 text-pink-700'
+                    }`}>
+                      {s.gender}
+                    </span>
+                  </td>
+                )}
+                {visibleColumns.pendidikanTerakhir && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-700">
+                    {s.pendidikanTerakhir || 'SD/MI'}
+                  </td>
+                )}
+                {visibleColumns.anakKe && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-700 font-mono">
+                    {s.anakKe !== undefined ? s.anakKe : '-'}
+                  </td>
+                )}
+                {visibleColumns.dariBersaudara && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-700 font-mono">
+                    {s.dariBersaudara !== undefined ? s.dariBersaudara : '-'}
+                  </td>
+                )}
+                {visibleColumns.namaAyah && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-700 max-w-[150px] truncate" title={s.namaAyah}>
+                    {s.namaAyah || '-'}
+                  </td>
+                )}
+                {visibleColumns.nikAyah && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-500 font-mono">
+                    {s.nikAyah || '-'}
+                  </td>
+                )}
+                {visibleColumns.pekerjaanAyah && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-700 max-w-[150px] truncate" title={s.pekerjaanAyah}>
+                    {s.pekerjaanAyah || '-'}
+                  </td>
+                )}
+                {visibleColumns.pendidikanAyah && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-700">
+                    {s.pendidikanAyah || '-'}
+                  </td>
+                )}
+                {visibleColumns.namaIbu && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-700 max-w-[150px] truncate" title={s.namaIbu}>
+                    {s.namaIbu || '-'}
+                  </td>
+                )}
+                {visibleColumns.nikIbu && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-500 font-mono">
+                    {s.nikIbu || '-'}
+                  </td>
+                )}
+                {visibleColumns.pekerjaanIbu && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-700 max-w-[150px] truncate" title={s.pekerjaanIbu}>
+                    {s.pekerjaanIbu || '-'}
+                  </td>
+                )}
+                {visibleColumns.pendidikanIbu && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-700">
+                    {s.pendidikanIbu || '-'}
+                  </td>
+                )}
+                {visibleColumns.alamat && (
+                  <td className="px-6 py-4 text-xs text-slate-600 max-w-[180px] truncate" title={s.alamat}>
+                    {s.alamat || '-'}
+                  </td>
+                )}
+                 {visibleColumns.rt && (
+                  <td className="px-6 py-4 whitespace-nowrap font-mono text-xs text-slate-500">
+                    {s.rt && String(s.rt).trim() !== '0' && String(s.rt).trim() !== '00' && String(s.rt).trim() !== '000' ? s.rt : '-'}
+                  </td>
+                )}
+                {visibleColumns.rw && (
+                  <td className="px-6 py-4 whitespace-nowrap font-mono text-xs text-slate-500">
+                    {s.rw && String(s.rw).trim() !== '0' && String(s.rw).trim() !== '00' && String(s.rw).trim() !== '000' ? s.rw : '-'}
+                  </td>
+                )}
+
+                {/* Selalu Terlihat: Desa, Kec, Kab, Prov */}
+                <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-600">
+                  {s.desa || '-'}
+                </td>
+                <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-600">
+                  {s.kecamatan || '-'}
+                </td>
+                <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-600">
+                  {s.kabupaten || s.asal || '-'}
+                </td>
+                <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-600">
+                  {s.provinsi || '-'}
+                </td>
+
+                {/* Toggable */}
+                {visibleColumns.jarakRumah && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-600 font-mono">
+                    {s.jarakRumah && s.jarakRumah !== 0 ? `${s.jarakRumah} km` : '-'}
+                  </td>
+                )}
+                {visibleColumns.noHp && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-600 font-mono">
+                    {s.noHp || '-'}
+                  </td>
+                )}
+                 {visibleColumns.statusKeanggotaan && (
+                  <td className="px-6 py-4 text-center whitespace-nowrap text-xs">
+                    <MembershipBadge 
+                      status={s.statusKeanggotaan || 'Aktif'} 
+                    />
+                  </td>
+                )}
+                {visibleColumns.statusDomisili && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs">
+                    {s.statusKeanggotaan === 'Aktif' ? (
+                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        s.statusDomisili === 'Kampung' 
+                          ? 'bg-amber-50 text-amber-700' 
+                          : 'bg-emerald-50 text-emerald-700'
+                      }`}>
+                        {s.statusDomisili || 'Muqim'}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400 font-mono">-</span>
+                    )}
+                  </td>
+                )}
+                {visibleColumns.tanggalMasuk && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-500 font-mono">
+                    {s.tanggalMasuk}
+                  </td>
+                )}
+                {visibleColumns.tanggalKeluar && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-500 font-mono">
+                    {s.tanggalKeluar || '-'}
+                  </td>
+                )}
+                {visibleColumns.statusEmis && (
+                  <td className="px-6 py-4 whitespace-nowrap text-xs">
+                    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${
+                      (s.statusEmis || 'Belum').toLowerCase() === 'terdaftar'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-rose-50 text-rose-700 border-rose-200'
+                    }`}>
+                      {s.statusEmis || 'Belum'}
+                    </span>
+                  </td>
+                )}
+
+                {/* Selalu Terlihat: Catatan */}
+                <td className="px-6 py-4 text-xs text-slate-500 max-w-[150px] truncate" title={s.catatan}>
+                  {s.catatan || '-'}
+                </td>
+
+                {/* Aksi (Sticky Right) */}
+                <td 
+                  onClick={(e) => {
+                    if (isSelectionMode) {
+                      e.stopPropagation();
+                    }
+                  }}
+                  className={`px-2 md:px-6 py-4 text-center whitespace-nowrap sticky right-0 transition-colors shadow-[-2px_0_5px_rgba(0,0,0,0.05)] border-l border-slate-100 w-12 md:w-auto ${
+                    isSelectionMode
+                      ? 'bg-slate-50 text-slate-400 hidden md:table-cell'
+                      : 'bg-white group-hover:bg-slate-50 table-cell'
+                  } ${activeSantriDropdownId === `tbl-${s.id}` || activeDesktopDropdownId === s.id ? 'z-[100]' : 'z-20'}`}
+                >
+                  <div className="flex items-center justify-center gap-2">
+                    {/* Biodata Button (Selalu Terlihat) */}
+                    <button
+                      type="button"
+                      disabled={isSelectionMode}
+                      onClick={() => setSelectedSantri(s)}
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+                        isSelectionMode
+                          ? 'bg-slate-100 text-slate-300 cursor-not-allowed border border-slate-200'
+                          : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer active:scale-95'
+                      }`}
+                      title="Lihat Biodata Lengkap"
+                    >
+                      <Eye className="h-4 w-4" />
+                    </button>
+
+                    {/* Tombol Titik Tiga (Dropdown Aksi Lainnya) */}
+                    <div className="relative inline-block text-left">
+                      <button
+                        type="button"
+                        disabled={isSelectionMode}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveDesktopDropdownId(activeDesktopDropdownId === s.id ? null : s.id);
+                        }}
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+                          isSelectionMode
+                            ? 'bg-slate-100 text-slate-300 cursor-not-allowed border border-slate-200'
+                            : activeDesktopDropdownId === s.id
+                              ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                              : 'bg-slate-50 text-slate-600 hover:bg-slate-100 cursor-pointer active:scale-95'
+                        }`}
+                        title="Aksi Lainnya"
+                      >
+                        <MoreVertical className="h-4 w-4" />
+                      </button>
+
+                      <AnimatePresence>
+                        {activeDesktopDropdownId === s.id && (
+                          <>
+                            {/* Backdrop overlay to close when clicking outside */}
+                            <div 
+                              className="fixed inset-0 z-40 bg-transparent"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveDesktopDropdownId(null);
+                              }}
+                            />
+                            <motion.div
+                              initial={{ opacity: 0, scale: 0.95, y: -4 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                              transition={{ duration: 0.1 }}
+                              className={`absolute right-0 mt-1 w-36 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl z-50 text-slate-700 text-left font-sans ${
+                                isLastFew ? 'bottom-full mb-1' : 'top-full'
+                              }`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="space-y-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveDesktopDropdownId(null);
+                                    setIsSelectionMode(true);
+                                    setLastSelectedIndex(idx);
+                                    setLastAction('select');
+                                    if (!selectedSantriIds.includes(s.id)) {
+                                      setSelectedSantriIds([...selectedSantriIds, s.id]);
+                                    }
+                                  }}
+                                  className="flex w-full items-center px-2.5 py-2 rounded-lg text-left text-xs font-semibold text-slate-700 hover:bg-emerald-55 hover:text-emerald-800 transition-colors cursor-pointer"
+                                >
+                                  <span>Pilih</span>
+                                </button>
+
+                                {/* Edit Button */}
+                                {canWriteForSantri && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setActiveDesktopDropdownId(null);
+                                      handleStartEditSantri(s);
+                                    }}
+                                    className="flex w-full items-center px-2.5 py-2 rounded-lg text-left text-xs font-semibold text-slate-700 hover:bg-amber-50 hover:text-amber-700 transition-colors cursor-pointer"
+                                  >
+                                    <span>Ubah Data</span>
+                                  </button>
+                                )}
+
+                                {/* Print Button */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveDesktopDropdownId(null);
+                                    handlePrintClick(s);
+                                  }}
+                                  className="flex w-full items-center px-2.5 py-2 rounded-lg text-left text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors cursor-pointer"
+                                >
+                                  <span>Cetak Data</span>
+                                </button>
+
+                                {/* Delete Button */}
+                                {canWriteForSantri && (
+                                  <>
+                                    <div className="my-1 border-t border-slate-100" />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setActiveDesktopDropdownId(null);
+                                        handleDeleteClick(s.id, s.nama);
+                                      }}
+                                      className="flex w-full items-center px-2.5 py-2 rounded-lg text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
+                                    >
+                                      <span>Hapus Data</span>
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </motion.div>
+                          </>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
